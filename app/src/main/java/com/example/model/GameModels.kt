@@ -45,12 +45,12 @@ enum class AiDecisionState(
 
 data class VisionCalibration(
     val ballZoneXRatio: Float = 0.50f,
-    val ballZoneYRatio: Float = 0.67f,
-    val gateProbeYRatio: Float = 0.54f,
-    val hueTolerance: Float = 28f,
-    val hoverCadenceMs: Long = 165L,
-    val dashTapCount: Int = 3,
-    val dashIntervalMs: Long = 80L,
+    val ballZoneYRatio: Float = 0.73f,
+    val gateProbeYRatio: Float = 0.48f,
+    val hueTolerance: Float = 30f,
+    val hoverCadenceMs: Long = 280L,
+    val dashTapCount: Int = 2,
+    val dashIntervalMs: Long = 85L,
     val autoTrackBall: Boolean = true,
     val showVisionOverlay: Boolean = true
 )

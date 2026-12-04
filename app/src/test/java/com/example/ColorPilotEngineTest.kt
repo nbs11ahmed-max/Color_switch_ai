@@ -100,4 +100,53 @@ class ColorPilotEngineTest {
         assertEquals(SwitchColor.CYAN, result.detectedGateColor)
         assertFalse("Should not dash when obstacle arc mismatches ball", result.shouldDashGate)
     }
+
+    @Test
+    fun colorVisionAnalyzerRejectsHollowLogoAndGameOverBanner() {
+        val width = 120
+        val height = 240
+        val pixels = IntArray(width * height) { 0xFF282828.toInt() }
+        val cal = VisionCalibration(autoTrackBall = true)
+
+        // 1. Hollow 'O' ring at y=132..144 (dark center at x=60, colored left/right flanks)
+        for (y in 134..142) {
+            pixels[y * width + 54] = SwitchColor.CYAN.colorInt
+            pixels[y * width + 55] = SwitchColor.CYAN.colorInt
+            pixels[y * width + 65] = SwitchColor.CYAN.colorInt
+            pixels[y * width + 66] = SwitchColor.CYAN.colorInt
+        }
+        // Solid VIOLET ball at y=182..190, x=57..63 (0.775h)
+        for (y in 182..190) {
+            for (x in 57..63) {
+                pixels[y * width + x] = SwitchColor.VIOLET.colorInt
+            }
+        }
+        // Real CYAN obstacle arc above at y=90..98, x=30..90
+        for (y in 90..98) {
+            for (x in 30..90) {
+                pixels[y * width + x] = SwitchColor.CYAN.colorInt
+            }
+        }
+
+        val playResult = ColorVisionAnalyzer.analyzeFrame(pixels, width, height, cal)
+        assertEquals(SwitchColor.VIOLET, playResult.detectedBallColor)
+        assertEquals(SwitchColor.CYAN, playResult.detectedGateColor)
+        assertFalse("Must not dash into mismatched CYAN gate", playResult.shouldDashGate)
+
+        // 2. Game Over screen: wide orange BEST SCORE bar across screen, no compact ball
+        val gameOverPixels = IntArray(width * height) { 0xFF282828.toInt() }
+        for (y in 105..120) {
+            for (x in 0 until width) {
+                gameOverPixels[y * width + x] = SwitchColor.YELLOW.colorInt
+            }
+        }
+        for (y in 175..195) {
+            for (x in 25..95) {
+                gameOverPixels[y * width + x] = SwitchColor.MAGENTA.colorInt
+            }
+        }
+        val gameOverResult = ColorVisionAnalyzer.analyzeFrame(gameOverPixels, width, height, cal)
+        assertFalse("Must not hover-tap on Game Over screen", gameOverResult.shouldHoverTap)
+        assertFalse("Must not dash-tap on Game Over screen", gameOverResult.shouldDashGate)
+    }
 }

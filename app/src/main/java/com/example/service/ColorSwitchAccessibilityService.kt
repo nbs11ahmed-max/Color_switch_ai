@@ -34,6 +34,8 @@ class ColorSwitchAccessibilityService : AccessibilityService() {
 
     private var ballDot: View? = null
     private var gateDot: View? = null
+    private var ballDotDrawable: GradientDrawable? = null
+    private var gateDotDrawable: GradientDrawable? = null
     private var statusText: TextView? = null
     private var playPauseBtn: TextView? = null
     private var aimBtn: TextView? = null
@@ -43,6 +45,8 @@ class ColorSwitchAccessibilityService : AccessibilityService() {
     private var screenWidth = 1080
     private var screenHeight = 2400
     private var lastAimTouchable = false
+    private var lastHudRefreshMs = 0L
+    private var hudRefreshScheduled = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -93,46 +97,61 @@ class ColorSwitchAccessibilityService : AccessibilityService() {
     }
 
     fun refreshOverlayHud() {
-        mainHandler.post {
-            val telemetry = VisionServiceBridge.liveTelemetry.value
-            val isAuto = VisionServiceBridge.isAutoPilotActive.value
-            val isCapture = VisionServiceBridge.isScreenCaptureActive.value
-            val showReticles = VisionServiceBridge.showOverlayReticles.value
-            val isAiming = VisionServiceBridge.isAimingOverlay.value
-            val isArabic = VisionServiceBridge.isArabic.value
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (hudRefreshScheduled && now - lastHudRefreshMs < 80L) return
+        if (now - lastHudRefreshMs < 80L) {
+            hudRefreshScheduled = true
+            mainHandler.postDelayed({
+                hudRefreshScheduled = false
+                applyHudUpdate()
+            }, 80L)
+            return
+        }
+        mainHandler.post { applyHudUpdate() }
+    }
 
-            ballDot?.background = createDotDrawable(
-                telemetry.detectedBallColor?.colorInt ?: Color.parseColor("#6B7898")
-            )
-            gateDot?.background = createDotDrawable(
-                telemetry.detectedGateColor?.colorInt ?: Color.parseColor("#2B3858")
-            )
+    private fun applyHudUpdate() {
+        lastHudRefreshMs = android.os.SystemClock.elapsedRealtime()
+        val telemetry = VisionServiceBridge.liveTelemetry.value
+        val isAuto = VisionServiceBridge.isAutoPilotActive.value
+        val isCapture = VisionServiceBridge.isScreenCaptureActive.value
+        val showReticles = VisionServiceBridge.showOverlayReticles.value
+        val isAiming = VisionServiceBridge.isAimingOverlay.value
+        val isArabic = VisionServiceBridge.isArabic.value
 
-            statusText?.text = when {
-                isAiming -> if (isArabic) "اسحب الدوائر" else "DRAG TARGETS"
-                !isCapture -> if (isArabic) "جاهز" else "READY"
-                isAuto -> if (isArabic) "AI شغال · ${telemetry.fps}fps" else "AI ON · ${telemetry.fps}fps"
-                else -> if (isArabic) "متوقف مؤقتاً" else "PAUSED"
+        ballDotDrawable?.setColor(
+            telemetry.detectedBallColor?.colorInt ?: Color.parseColor("#6B7898")
+        )
+        gateDotDrawable?.setColor(
+            telemetry.detectedGateColor?.colorInt ?: Color.parseColor("#2B3858")
+        )
+
+        statusText?.text = when {
+            isAiming -> if (isArabic) "اسحب الدوائر" else "DRAG TARGETS"
+            !isCapture -> if (isArabic) "جاهز" else "READY"
+            isAuto -> if (isArabic) "AI شغال · ${telemetry.fps}fps" else "AI ON · ${telemetry.fps}fps"
+            else -> if (isArabic) "متوقف مؤقتاً" else "PAUSED"
+        }
+        statusText?.setTextColor(
+            when {
+                isAiming -> Color.parseColor("#F5DF18")
+                !isCapture -> Color.parseColor("#32E1F4")
+                isAuto -> Color.parseColor("#2CE69B")
+                else -> Color.parseColor("#FFB74D")
             }
-            statusText?.setTextColor(
-                when {
-                    isAiming -> Color.parseColor("#F5DF18")
-                    !isCapture -> Color.parseColor("#32E1F4")
-                    isAuto -> Color.parseColor("#2CE69B")
-                    else -> Color.parseColor("#FFB74D")
-                }
-            )
-            playPauseBtn?.text = if (isAuto) "⏸" else "▶"
-            aimBtn?.setTextColor(
-                if (isAiming) Color.parseColor("#2CE69B")
-                else if (showReticles) Color.parseColor("#F5DF18")
-                else Color.parseColor("#6B7898")
-            )
-            stopBtn?.visibility = if (isCapture) View.VISIBLE else View.GONE
+        )
+        playPauseBtn?.text = if (isAuto) "⏸" else "▶"
+        aimBtn?.setTextColor(
+            if (isAiming) Color.parseColor("#2CE69B")
+            else if (showReticles) Color.parseColor("#F5DF18")
+            else Color.parseColor("#6B7898")
+        )
+        stopBtn?.visibility = if (isCapture) View.VISIBLE else View.GONE
 
-            val shouldShowReticles = isAiming || (isCapture && showReticles)
-            reticleView?.visibility = if (shouldShowReticles) View.VISIBLE else View.GONE
-            updateReticleTouchability(isAiming)
+        val shouldShowReticles = isAiming || (isCapture && showReticles)
+        reticleView?.visibility = if (shouldShowReticles) View.VISIBLE else View.GONE
+        updateReticleTouchability(isAiming)
+        if (shouldShowReticles) {
             reticleView?.invalidate()
         }
     }
@@ -198,17 +217,22 @@ class ColorSwitchAccessibilityService : AccessibilityService() {
             }
         }
 
+        val bDrawable = createDotDrawable(Color.parseColor("#32E1F4"))
+        val gDrawable = createDotDrawable(Color.parseColor("#2B3858"))
+        ballDotDrawable = bDrawable
+        gateDotDrawable = gDrawable
+
         val bDot = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dotSize, dotSize).apply {
                 marginEnd = (6 * density).toInt()
             }
-            background = createDotDrawable(Color.parseColor("#32E1F4"))
+            background = bDrawable
         }
         val gDot = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dotSize, dotSize).apply {
                 marginEnd = (8 * density).toInt()
             }
-            background = createDotDrawable(Color.parseColor("#2B3858"))
+            background = gDrawable
         }
         val status = TextView(this).apply {
             text = "جاهز"

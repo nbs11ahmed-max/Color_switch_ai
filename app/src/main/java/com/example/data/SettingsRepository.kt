@@ -24,16 +24,19 @@ class SettingsRepository(private val context: Context) {
         val TOTAL_GATES_CLEARED = intPreferencesKey("total_gates_cleared")
         val IS_ARABIC = booleanPreferencesKey("is_arabic")
 
-        val BALL_ZONE_X = floatPreferencesKey("ball_zone_x")
-        val BALL_ZONE_Y = floatPreferencesKey("ball_zone_y")
-        val GATE_PROBE_Y = floatPreferencesKey("gate_probe_y")
-        val HUE_TOLERANCE = floatPreferencesKey("hue_tolerance")
-        val HOVER_CADENCE_MS = longPreferencesKey("hover_cadence_ms")
-        val DASH_TAP_COUNT = intPreferencesKey("dash_tap_count")
-        val DASH_INTERVAL_MS = longPreferencesKey("dash_interval_ms")
-        val AUTO_TRACK_BALL = booleanPreferencesKey("auto_track_ball")
-        val SHOW_VISION_OVERLAY = booleanPreferencesKey("show_vision_overlay")
+        // v2 keys ensure real-game physics defaults replace legacy calibration values cleanly
+        val BALL_ZONE_X = floatPreferencesKey("cal_v2_ball_zone_x")
+        val BALL_ZONE_Y = floatPreferencesKey("cal_v2_ball_zone_y")
+        val GATE_PROBE_Y = floatPreferencesKey("cal_v2_gate_probe_y")
+        val HUE_TOLERANCE = floatPreferencesKey("cal_v2_hue_tolerance")
+        val HOVER_CADENCE_MS = longPreferencesKey("cal_v2_hover_cadence_ms")
+        val DASH_TAP_COUNT = intPreferencesKey("cal_v2_dash_tap_count")
+        val DASH_INTERVAL_MS = longPreferencesKey("cal_v2_dash_interval_ms")
+        val AUTO_TRACK_BALL = booleanPreferencesKey("cal_v2_auto_track_ball")
+        val SHOW_VISION_OVERLAY = booleanPreferencesKey("cal_v2_show_vision_overlay")
     }
+
+    private val defaults = VisionCalibration()
 
     val statsFlow: Flow<AppStats> = context.dataStore.data.map { prefs ->
         AppStats(
@@ -46,15 +49,15 @@ class SettingsRepository(private val context: Context) {
 
     val calibrationFlow: Flow<VisionCalibration> = context.dataStore.data.map { prefs ->
         VisionCalibration(
-            ballZoneXRatio = prefs[Keys.BALL_ZONE_X] ?: 0.50f,
-            ballZoneYRatio = prefs[Keys.BALL_ZONE_Y] ?: 0.67f,
-            gateProbeYRatio = prefs[Keys.GATE_PROBE_Y] ?: 0.54f,
-            hueTolerance = prefs[Keys.HUE_TOLERANCE] ?: 28f,
-            hoverCadenceMs = prefs[Keys.HOVER_CADENCE_MS] ?: 165L,
-            dashTapCount = prefs[Keys.DASH_TAP_COUNT] ?: 3,
-            dashIntervalMs = prefs[Keys.DASH_INTERVAL_MS] ?: 80L,
-            autoTrackBall = prefs[Keys.AUTO_TRACK_BALL] ?: true,
-            showVisionOverlay = prefs[Keys.SHOW_VISION_OVERLAY] ?: true
+            ballZoneXRatio = prefs[Keys.BALL_ZONE_X] ?: defaults.ballZoneXRatio,
+            ballZoneYRatio = prefs[Keys.BALL_ZONE_Y] ?: defaults.ballZoneYRatio,
+            gateProbeYRatio = prefs[Keys.GATE_PROBE_Y] ?: defaults.gateProbeYRatio,
+            hueTolerance = prefs[Keys.HUE_TOLERANCE] ?: defaults.hueTolerance,
+            hoverCadenceMs = prefs[Keys.HOVER_CADENCE_MS] ?: defaults.hoverCadenceMs,
+            dashTapCount = prefs[Keys.DASH_TAP_COUNT] ?: defaults.dashTapCount,
+            dashIntervalMs = prefs[Keys.DASH_INTERVAL_MS] ?: defaults.dashIntervalMs,
+            autoTrackBall = prefs[Keys.AUTO_TRACK_BALL] ?: defaults.autoTrackBall,
+            showVisionOverlay = prefs[Keys.SHOW_VISION_OVERLAY] ?: defaults.showVisionOverlay
         )
     }
 

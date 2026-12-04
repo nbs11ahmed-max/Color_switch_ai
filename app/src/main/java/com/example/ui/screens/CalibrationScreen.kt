@@ -207,16 +207,16 @@ fun CalibrationScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AssistChip(
                                 onClick = { onUpdateCalibration(VisionCalibration()) },
-                                label = { Text(if (isArabic) "كلاسيكي" else "Classic", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(if (isArabic) "ثابت" else "Steady", style = MaterialTheme.typography.labelSmall) },
                                 colors = AssistChipDefaults.assistChipColors(containerColor = ObsidianSurfaceHigh)
                             )
                             AssistChip(
                                 onClick = {
                                     onUpdateCalibration(
                                         calibration.copy(
-                                            hoverCadenceMs = 135L,
-                                            dashTapCount = 4,
-                                            dashIntervalMs = 68L,
+                                            hoverCadenceMs = 230L,
+                                            dashTapCount = 3,
+                                            dashIntervalMs = 75L,
                                             hueTolerance = 32f
                                         )
                                     )
@@ -277,14 +277,14 @@ fun CalibrationScreen(
                         label = if (isArabic) "فاصل نقرات الثبات (ms)" else "Hover Tap Cadence (ms)",
                         valueText = "${calibration.hoverCadenceMs} ms",
                         value = calibration.hoverCadenceMs.toFloat(),
-                        range = 100f..260f,
+                        range = 190f..400f,
                         onValueChange = { onUpdateCalibration(calibration.copy(hoverCadenceMs = it.toLong())) }
                     )
                     CalibrationSlider(
                         label = if (isArabic) "عدد نقرات العبور عند التطابق" else "Gate Dash Tap Burst",
                         valueText = "${calibration.dashTapCount}",
                         value = calibration.dashTapCount.toFloat(),
-                        range = 1f..5f,
+                        range = 1f..4f,
                         onValueChange = { onUpdateCalibration(calibration.copy(dashTapCount = it.roundToInt())) }
                     )
 

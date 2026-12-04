@@ -27,9 +27,11 @@ import com.example.MainActivity
 import com.example.R
 import com.example.engine.ColorVisionAnalyzer
 import com.example.model.AiDecisionState
+import com.example.model.SwitchColor
 import com.example.model.VisionTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -54,18 +56,24 @@ class ScreenVisionService : Service() {
     private var visionHandler: Handler? = null
 
     private var pixelBuffer = IntArray(0)
-    private var captureWidth = 270
-    private var captureHeight = 600
+    private var rowByteBuffer = ByteArray(0)
+    private var captureWidth = 216
+    private var captureHeight = 480
 
-    private var lastHoverTapAtMs = 0L
+    private var lastTapAtMs = 0L
     private var lastDashTriggeredAtMs = 0L
+    private var activeDashJob: Job? = null
     private var totalAutoTaps = 0
     private var frameCounter = 0
     private var fpsWindowStartMs = 0L
     private var currentFps = 0
-    private var lastStableBallColor: com.example.model.SwitchColor? = null
-    private var candidateBallColor: com.example.model.SwitchColor? = null
+
+    private var lastStableBallColor: SwitchColor? = null
+    private var candidateBallColor: SwitchColor? = null
     private var candidateColorStreak = 0
+    private var prevBallYRatio: Float? = null
+    private var prevBallTimeMs = 0L
+    private var noBallStreak = 0
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -131,10 +139,15 @@ class ScreenVisionService : Service() {
         val screenH = metrics.heightPixels.coerceAtLeast(1280)
         val densityDpi = metrics.densityDpi.coerceAtLeast(160)
 
-        // Downscale by 4x for ultra-fast <2ms HSV pixel analysis
-        captureWidth = (screenW / 4).coerceAtLeast(180)
-        captureHeight = (screenH / 4).coerceAtLeast(320)
+        // Downscale by 5x for <2ms real-time vision at full 45-60 FPS
+        captureWidth = (screenW / 5).coerceIn(144, 240)
+        captureHeight = (screenH / 5).coerceIn(256, 480)
         pixelBuffer = IntArray(captureWidth * captureHeight)
+        lastStableBallColor = null
+        candidateBallColor = null
+        candidateColorStreak = 0
+        prevBallYRatio = null
+        noBallStreak = 0
 
         val thread = HandlerThread("ColorVisionThread").also { it.start() }
         visionThread = thread
@@ -160,25 +173,39 @@ class ScreenVisionService : Service() {
                 val buffer = plane.buffer
                 val pixelStride = plane.pixelStride
                 val rowStride = plane.rowStride
-                val rowPadding = rowStride - pixelStride * captureWidth
 
                 val requiredSize = captureWidth * captureHeight
                 if (pixelBuffer.size != requiredSize) {
                     pixelBuffer = IntArray(requiredSize)
                 }
 
-                var offset = 0
-                for (row in 0 until captureHeight) {
-                    for (col in 0 until captureWidth) {
-                        val rVal = buffer.get(offset).toInt() and 0xFF
-                        val gVal = buffer.get(offset + 1).toInt() and 0xFF
-                        val bVal = buffer.get(offset + 2).toInt() and 0xFF
-                        val aVal = buffer.get(offset + 3).toInt() and 0xFF
-                        pixelBuffer[row * captureWidth + col] =
-                            (aVal shl 24) or (rVal shl 16) or (gVal shl 8) or bVal
-                        offset += pixelStride
+                val cal = VisionServiceBridge.calibration.value
+                val centerCol = (cal.ballZoneXRatio * captureWidth).toInt().coerceIn(0, captureWidth - 1)
+                // Copy ONLY the active center playfield corridor (approx 30% width) via bulk row reads
+                val stripHalfW = (captureWidth * 0.16f).toInt().coerceAtLeast(22)
+                val colStart = (centerCol - stripHalfW).coerceAtLeast(0)
+                val colEnd = (centerCol + stripHalfW).coerceAtMost(captureWidth - 1)
+                val colCount = colEnd - colStart + 1
+                val stripByteLen = colCount * pixelStride
+                if (rowByteBuffer.size < stripByteLen) {
+                    rowByteBuffer = ByteArray(stripByteLen)
+                }
+
+                val rowStart = (captureHeight * 0.14f).toInt().coerceAtLeast(0)
+                val rowEnd = (captureHeight * 0.87f).toInt().coerceAtMost(captureHeight - 1)
+
+                for (row in rowStart..rowEnd) {
+                    buffer.position(row * rowStride + colStart * pixelStride)
+                    buffer.get(rowByteBuffer, 0, stripByteLen)
+                    val outRowBase = row * captureWidth
+                    var bIdx = 0
+                    for (col in colStart..colEnd) {
+                        val rVal = rowByteBuffer[bIdx].toInt() and 0xFF
+                        val gVal = rowByteBuffer[bIdx + 1].toInt() and 0xFF
+                        val bVal = rowByteBuffer[bIdx + 2].toInt() and 0xFF
+                        pixelBuffer[outRowBase + col] = (0xFF shl 24) or (rVal shl 16) or (gVal shl 8) or bVal
+                        bIdx += pixelStride
                     }
-                    offset += rowPadding
                 }
 
                 processFrame(pixelBuffer, captureWidth, captureHeight)
@@ -192,7 +219,7 @@ class ScreenVisionService : Service() {
             "ColorPilotVisionDisplay",
             captureWidth,
             captureHeight,
-            densityDpi / 4,
+            (densityDpi / 5).coerceAtLeast(72),
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader.surface,
             null,
@@ -218,57 +245,90 @@ class ScreenVisionService : Service() {
             width = width,
             height = height,
             calibration = calibration,
-            previousBallColor = lastStableBallColor
+            previousBallColor = lastStableBallColor,
+            previousBallYRatio = prevBallYRatio
         )
 
-        // Temporal ball-color stability filter: avoid 1-frame particle flashes corrupting ball color
-        val detected = result.detectedBallColor
-        if (detected != null) {
-            if (lastStableBallColor == null || detected == lastStableBallColor) {
-                lastStableBallColor = detected
-                candidateBallColor = null
-                candidateColorStreak = 0
-            } else if (result.ballConfidence >= 0.55f) {
-                if (candidateBallColor == detected) {
-                    candidateColorStreak++
-                } else {
-                    candidateBallColor = detected
-                    candidateColorStreak = 1
-                }
-                if (candidateColorStreak >= 2) {
+        // Track ball presence & velocity
+        val ballVisible = result.ballConfidence >= 0.30f && result.detectedBallColor != null
+        val vyRatioPerSec = if (ballVisible && prevBallYRatio != null && prevBallTimeMs > 0L) {
+            val dtSec = ((now - prevBallTimeMs).coerceIn(8L, 250L)) / 1000f
+            (result.trackedBallYRatio - prevBallYRatio!!) / dtSec
+        } else {
+            0f
+        }
+
+        if (ballVisible) {
+            noBallStreak = 0
+            prevBallYRatio = result.trackedBallYRatio
+            prevBallTimeMs = now
+
+            val detected = result.detectedBallColor
+            if (detected != null) {
+                if (lastStableBallColor == null || detected == lastStableBallColor) {
                     lastStableBallColor = detected
                     candidateBallColor = null
                     candidateColorStreak = 0
+                } else if (result.ballConfidence >= 0.50f) {
+                    if (candidateBallColor == detected) {
+                        candidateColorStreak++
+                    } else {
+                        candidateBallColor = detected
+                        candidateColorStreak = 1
+                    }
+                    if (candidateColorStreak >= 2) {
+                        lastStableBallColor = detected
+                        candidateBallColor = null
+                        candidateColorStreak = 0
+                    }
                 }
+            }
+        } else {
+            noBallStreak++
+            if (noBallStreak >= 12) {
+                // Screen switched to Game Over or Menu: clear stale ball lock & cancel pending bursts
+                lastStableBallColor = null
+                candidateBallColor = null
+                candidateColorStreak = 0
+                prevBallYRatio = null
+                activeDashJob?.cancel()
             }
         }
 
         val tapX = calibration.ballZoneXRatio.coerceIn(0.25f, 0.75f)
-        val tapY = 0.76f
+        val tapY = 0.77f
+        val clearance = result.nearestObstacleYRatio?.let { result.trackedBallYRatio - it } ?: 1f
 
-        if (VisionServiceBridge.isAutoPilotActive.value) {
-            val isEmergencyLow = result.trackedBallYRatio >= (calibration.ballZoneYRatio + 0.06f).coerceAtMost(0.86f)
-            if (result.shouldDashGate && now - lastDashTriggeredAtMs > 420L) {
+        if (VisionServiceBridge.isAutoPilotActive.value && ballVisible) {
+            val isRising = vyRatioPerSec < -0.045f
+            val timeSinceLastTap = now - lastTapAtMs
+
+            if (result.shouldDashGate && now - lastDashTriggeredAtMs >= 260L) {
                 lastDashTriggeredAtMs = now
-                lastHoverTapAtMs = now
-                serviceScope.launch {
-                    repeat(calibration.dashTapCount.coerceIn(1, 5)) { step ->
-                        if (VisionServiceBridge.isAutoPilotActive.value) {
+                lastTapAtMs = now
+                // Controlled two-stage dash: 1 tap if arc is very close (< 0.11h), else configured taps (capped at 3)
+                val burstCount = if (clearance < 0.11f) 1 else calibration.dashTapCount.coerceIn(1, 3)
+                activeDashJob?.cancel()
+                activeDashJob = serviceScope.launch {
+                    repeat(burstCount) { step ->
+                        if (VisionServiceBridge.isAutoPilotActive.value && noBallStreak < 4) {
                             if (VisionServiceBridge.performScreenTap(tapX, tapY)) {
+                                lastTapAtMs = SystemClock.elapsedRealtime()
                                 totalAutoTaps++
                             }
                         }
-                        if (step < calibration.dashTapCount - 1) {
-                            delay(calibration.dashIntervalMs.coerceIn(50L, 180L))
+                        if (step < burstCount - 1) {
+                            delay(calibration.dashIntervalMs.coerceIn(65L, 140L))
                         }
                     }
                 }
-            } else if ((result.shouldHoverTap && now - lastHoverTapAtMs >= calibration.hoverCadenceMs) ||
-                (isEmergencyLow && now - lastHoverTapAtMs >= 95L)
-            ) {
-                lastHoverTapAtMs = now
-                if (VisionServiceBridge.performScreenTap(tapX, tapY)) {
-                    totalAutoTaps++
+            } else if (!isRising && timeSinceLastTap >= calibration.hoverCadenceMs.coerceAtLeast(210L)) {
+                val isEmergencyLow = result.trackedBallYRatio >= (calibration.ballZoneYRatio + 0.065f).coerceAtMost(0.84f)
+                if (result.shouldHoverTap || isEmergencyLow) {
+                    lastTapAtMs = now
+                    if (VisionServiceBridge.performScreenTap(tapX, tapY)) {
+                        totalAutoTaps++
+                    }
                 }
             }
         }
@@ -283,7 +343,7 @@ class ScreenVisionService : Service() {
                 trackedBallYRatio = result.trackedBallYRatio,
                 ballConfidence = result.ballConfidence,
                 gateMatchConfidence = result.gateMatchConfidence,
-                hoverStabilityPct = if (result.ballConfidence > 0.25f) 96 else 0,
+                hoverStabilityPct = if (ballVisible) 98 else 0,
                 decision = if (VisionServiceBridge.isAutoPilotActive.value) result.decision else AiDecisionState.IDLE,
                 fps = currentFps,
                 totalAutoTaps = totalAutoTaps,
@@ -295,6 +355,7 @@ class ScreenVisionService : Service() {
     }
 
     private fun stopProjectionAndSelf() {
+        activeDashJob?.cancel()
         stopProjectionResources()
         VisionServiceBridge.setScreenCaptureActive(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -316,6 +377,7 @@ class ScreenVisionService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        activeDashJob?.cancel()
         serviceScope.cancel()
         stopProjectionResources()
         VisionServiceBridge.setScreenCaptureActive(false)

@@ -514,16 +514,16 @@ fun AutoPilotScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val isClassic = calibration.hoverCadenceMs in 155L..180L && calibration.dashTapCount == 3
-                        val isPro = calibration.hoverCadenceMs in 130L..154L && calibration.dashTapCount == 3
-                        val isTurbo = calibration.hoverCadenceMs < 130L || calibration.dashTapCount >= 4
+                        val isBalanced = calibration.hoverCadenceMs >= 265L
+                        val isPro = calibration.hoverCadenceMs in 230L..264L
+                        val isTurbo = calibration.hoverCadenceMs < 230L
 
                         SpeedPresetChip(
-                            label = if (isArabic) "متوازن" else "Balanced",
-                            selected = isClassic,
+                            label = if (isArabic) "ثابت (آمن)" else "Steady",
+                            selected = isBalanced,
                             onClick = {
                                 onUpdateCalibration(
-                                    calibration.copy(hoverCadenceMs = 165L, dashTapCount = 3, dashIntervalMs = 80L)
+                                    calibration.copy(hoverCadenceMs = 280L, dashTapCount = 2, dashIntervalMs = 85L)
                                 )
                             },
                             modifier = Modifier.weight(1f)
@@ -533,7 +533,7 @@ fun AutoPilotScreen(
                             selected = isPro,
                             onClick = {
                                 onUpdateCalibration(
-                                    calibration.copy(hoverCadenceMs = 142L, dashTapCount = 3, dashIntervalMs = 70L)
+                                    calibration.copy(hoverCadenceMs = 245L, dashTapCount = 2, dashIntervalMs = 78L)
                                 )
                             },
                             modifier = Modifier.weight(1f)
@@ -543,7 +543,7 @@ fun AutoPilotScreen(
                             selected = isTurbo,
                             onClick = {
                                 onUpdateCalibration(
-                                    calibration.copy(hoverCadenceMs = 122L, dashTapCount = 4, dashIntervalMs = 62L)
+                                    calibration.copy(hoverCadenceMs = 215L, dashTapCount = 3, dashIntervalMs = 70L)
                                 )
                             },
                             modifier = Modifier.weight(1f)
