@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">ColorPilot</string>
+    <string name="accessibility_service_description">ColorPilot AI Vision Controller: Reads calibrated ball and obstacle color zones on screen and executes precision taps for Color Switch.</string>
+    <string name="vision_notification_channel_name">AI Vision Capture</string>
+    <string name="vision_notification_title">ColorPilot AI Vision Active</string>
+    <string name="vision_notification_text">Scanning screen colors for matching gates and hover control.</string>
+</resources>

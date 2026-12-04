@@ -1,0 +1,6 @@
+{
+  "name": "ColorPilot AI",
+  "description": "Real-time AI color recognition, hover stabilizer, and auto-pilot for Color Switch",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
